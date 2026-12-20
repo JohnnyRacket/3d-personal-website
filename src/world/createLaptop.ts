@@ -30,6 +30,7 @@ export interface LaptopHandle {
   setScreenTab: (tab: LaptopTab) => void;
   setTerminalView: (view: LaptopTerminalView) => void;
   setWindLabel: (label: string) => void;
+  setMobileLayout: (mobile: boolean) => void;
   setScreenHoverUV: (u: number, v: number) => ScreenAction | null;
   clearScreenHover: () => void;
   hitTestScreenUV: (u: number, v: number) => ScreenAction | null;
@@ -44,7 +45,7 @@ export interface LaptopHandle {
 
 const SCREEN_W = 1024;
 const SCREEN_H = 640;
-const CANVAS_SCALE = 1.25; // Crisp 1280x800 physical pixels mapped from 1024x640 logical space
+const CANVAS_SCALE = 1.5; // Crisp 1536x960 physical pixels mapped from 1024x640 logical space
 const DEPLOY_DURATION = 2.2;
 const GLITCH_DURATION = 1.65;
 const TAB_ORDER: LaptopTab[] = ['about', 'projects', 'stack', 'terminal'];
@@ -878,6 +879,7 @@ export function createLaptop(): LaptopHandle {
   let lastDrawTime = -10;
   let dirty = true;
   let windLabel = 'CALM';
+  let mobileLayout = false;
 
   const defaultTerminalLines: TerminalLineItem[] = PROFILE.terminalGreeting.map((text) => ({
     kind: (text.startsWith('$') ? 'cmd' : text.startsWith('✓') ? 'ok' : 'out') as TerminalLineKind,
@@ -951,6 +953,113 @@ export function createLaptop(): LaptopHandle {
 
     // Inner macOS-inspired window frame
     ctx.fillStyle = '#0F1B1E';
+    if (mobileLayout) {
+      drawRoundRect(ctx, 10, 10, SCREEN_W - 20, SCREEN_H - 20, 16);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(130, 230, 220, 0.28)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Mobile Top bar (64px tall, skips URL address bar for +44px content height)
+      ctx.fillStyle = '#1B2D32';
+      drawRoundRect(ctx, 10, 10, SCREEN_W - 20, 64, 16);
+      ctx.fill();
+      ctx.fillRect(10, 56, SCREEN_W - 20, 18);
+
+      // Compact traffic dots (red dot is clickable Close!)
+      const dotColors = ['#FF6E62', '#F8C146', '#46D98B'];
+      const closeHover = isHovered('win-close');
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i === 0 && closeHover ? '#FF4B3D' : dotColors[i];
+        ctx.beginPath();
+        ctx.arc(34 + i * 20, 42, i === 0 && closeHover ? 8.5 : 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (closeHover) {
+        ctx.strokeStyle = '#4A0F0A';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(30.5, 38.5);
+        ctx.lineTo(37.5, 45.5);
+        ctx.moveTo(37.5, 38.5);
+        ctx.lineTo(30.5, 45.5);
+        ctx.stroke();
+      }
+      registerRegion('win-close', 14, 16, 40, 52, { type: 'close' });
+
+      // Larger mobile tab pills
+      let tx = 96;
+      for (let i = 0; i < TAB_ORDER.length; i++) {
+        const t = TAB_ORDER[i];
+        const active = t === tab;
+        const tabId = `tab-${t}`;
+        const hov = isHovered(tabId);
+        ctx.font = '700 22px "JetBrains Mono", "Fira Code", monospace';
+        const label = TAB_LABELS[t];
+        const tw = ctx.measureText(label).width + 26;
+        if (active) {
+          ctx.fillStyle = hov ? '#34B0A8' : '#2B9C95';
+          drawRoundRect(ctx, tx, 20, tw, 44, 12);
+          ctx.fill();
+          ctx.fillStyle = '#F7FFFE';
+        } else {
+          ctx.fillStyle = hov ? 'rgba(95, 224, 211, 0.22)' : 'rgba(255, 255, 255, 0.08)';
+          drawRoundRect(ctx, tx, 20, tw, 44, 12);
+          ctx.fill();
+          if (hov) {
+            ctx.strokeStyle = 'rgba(95, 224, 211, 0.55)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          ctx.fillStyle = hov ? '#EFFFFD' : 'rgba(218, 238, 236, 0.78)';
+        }
+        ctx.fillText(label, tx + 13, 50);
+        registerRegion(tabId, tx, 18, tw, 48, { type: 'tab', tab: t });
+        tx += tw + 8;
+      }
+
+      // Clickable Deploy button on non-terminal tabs (right next to Close)
+      if (tab !== 'terminal') {
+        const depX = 724;
+        const depY = 20;
+        const depW = 138;
+        const depH = 44;
+        const depHover = isHovered('btn-deploy');
+        ctx.fillStyle = depHover ? 'rgba(246, 192, 84, 0.34)' : 'rgba(246, 192, 84, 0.20)';
+        drawRoundRect(ctx, depX, depY, depW, depH, 12);
+        ctx.fill();
+        ctx.strokeStyle = depHover ? '#FFE08A' : 'rgba(246, 192, 84, 0.58)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#FFE8A3';
+        ctx.textAlign = 'center';
+        ctx.font = '700 19px "JetBrains Mono", monospace';
+        ctx.fillText('↻ Deploy', depX + depW * 0.5, depY + 29);
+        ctx.textAlign = 'left';
+        registerRegion('btn-deploy', depX, depY, depW, depH, { type: 'deploy' });
+      }
+
+      // Larger mobile Close button
+      const cbX = 872;
+      const cbY = 20;
+      const cbW = 126;
+      const cbH = 44;
+      const cbHov = isHovered('win-close-btn');
+      ctx.fillStyle = cbHov ? 'rgba(255, 110, 98, 0.30)' : 'rgba(255, 255, 255, 0.10)';
+      drawRoundRect(ctx, cbX, cbY, cbW, cbH, 12);
+      ctx.fill();
+      ctx.strokeStyle = cbHov ? '#FF6E62' : 'rgba(218, 238, 236, 0.30)';
+      ctx.lineWidth = cbHov ? 2.2 : 1.8;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = cbHov ? '#FFE5E2' : 'rgba(238, 248, 246, 0.92)';
+      ctx.font = '800 20px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('✕ Close', cbX + cbW * 0.5, cbY + 29);
+      ctx.textAlign = 'left';
+      registerRegion('win-close-btn', cbX, cbY, cbW, cbH, { type: 'close' });
+      return;
+    }
+
     drawRoundRect(ctx, 22, 18, SCREEN_W - 44, SCREEN_H - 36, 18);
     ctx.fill();
     ctx.strokeStyle = 'rgba(130, 230, 220, 0.25)';
@@ -1105,6 +1214,185 @@ export function createLaptop(): LaptopHandle {
   };
 
   const drawAboutTab = (_elapsed: number): void => {
+    if (mobileLayout) {
+      // Hero identity card (x=22..610, y=86..312)
+      ctx.fillStyle = '#17292D';
+      drawRoundRect(ctx, 22, 86, 588, 226, 16);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(71, 216, 202, 0.28)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#F6C054';
+      drawRoundRect(ctx, 42, 108, 9, 86, 4.5);
+      ctx.fill();
+
+      ctx.fillStyle = '#FCF6E8';
+      ctx.font = '900 50px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(PROFILE.name, 68, 152);
+
+      ctx.fillStyle = '#5FE0D3';
+      ctx.font = '700 23px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`${PROFILE.role}  ·  ${PROFILE.location}`, 68, 190);
+
+      ctx.fillStyle = '#D8E8E6';
+      ctx.font = '600 22px "Inter", "Segoe UI", system-ui, sans-serif';
+      const taglineLines = wrapTextLines(ctx, PROFILE.tagline, 540, 3);
+      taglineLines.forEach((ln, idx) => {
+        ctx.fillText(ln, 44, 232 + idx * 29);
+      });
+
+      // Quick-facts card (x=626..1002, y=86..312)
+      ctx.fillStyle = '#17292D';
+      drawRoundRect(ctx, 626, 86, 376, 226, 16);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(246, 192, 84, 0.34)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      const stats: { id?: string; k: string; v: string; c: string; action?: ScreenAction }[] = [
+        {
+          id: 'about-bag',
+          k: 'BAG',
+          v: `${PROFILE.golfBag} →`,
+          c: '#5FE0D3',
+          action: { type: 'tab', tab: 'terminal' },
+        },
+        { k: 'FUEL', v: PROFILE.coffeeOrder, c: '#F8E3BE' },
+        { k: 'HANDICAP', v: PROFILE.handicap, c: '#8EEBA5' },
+        { k: 'CO-PILOT', v: 'Zuko (Brown Tabby)', c: '#F6C054' },
+      ];
+      let statY = 112;
+      stats.forEach((stat) => {
+        ctx.font = '700 18px "Inter", "Segoe UI", system-ui, sans-serif';
+        const valLines = wrapTextLines(ctx, stat.v, 336, 2);
+        const blockH = 19 + valLines.length * 20;
+
+        if (stat.id && stat.action) {
+          const hov = isHovered(stat.id);
+          if (hov) {
+            ctx.fillStyle = 'rgba(95, 224, 211, 0.14)';
+            drawRoundRect(ctx, 636, statY - 16, 356, blockH + 6, 10);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(95, 224, 211, 0.55)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          registerRegion(stat.id, 636, statY - 16, 356, blockH + 6, stat.action);
+        }
+
+        ctx.fillStyle = 'rgba(200, 224, 222, 0.62)';
+        ctx.font = '700 14px "JetBrains Mono", monospace';
+        ctx.fillText(stat.k, 646, statY);
+
+        ctx.fillStyle = stat.c;
+        ctx.font = valLines.length > 1
+          ? '700 18px "Inter", "Segoe UI", system-ui, sans-serif'
+          : '700 19px "Inter", "Segoe UI", system-ui, sans-serif';
+        valLines.forEach((ln, li) => {
+          ctx.fillText(ln, 646, statY + 21 + li * 20);
+        });
+
+        statY += blockH + 10;
+      });
+
+      // Bio panel (x=22..1002, y=326..522)
+      ctx.fillStyle = '#17292D';
+      drawRoundRect(ctx, 22, 326, 980, 196, 16);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(130, 230, 220, 0.20)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#8FECE2';
+      ctx.font = '700 17px "JetBrains Mono", monospace';
+      ctx.fillText('// ABOUT ME', 44, 358);
+
+      ctx.fillStyle = '#E5F4F2';
+      ctx.font = '600 22px "Inter", "Segoe UI", system-ui, sans-serif';
+      const bio1 = wrapTextLines(ctx, PROFILE.bio[0], 932, 2);
+      const bio2 = wrapTextLines(ctx, PROFILE.bio[1], 932, 2);
+      let by = 392;
+      bio1.forEach((ln) => {
+        ctx.fillText(ln, 44, by);
+        by += 29;
+      });
+      by += 8;
+      bio2.forEach((ln) => {
+        ctx.fillText(ln, 44, by);
+        by += 29;
+      });
+
+      // Bottom interactive action bar (y=538..612)
+      const btnY = 538;
+      const btnH = 74;
+      const gap = 14;
+      const btnW = (980 - gap * 2) / 3;
+      const github = PROFILE.socials[0];
+      const linkedin = PROFILE.socials[1];
+      const actionBtns: {
+        id: string;
+        label: string;
+        sub: string;
+        bg: string;
+        hovBg: string;
+        stroke: string;
+        fg: string;
+        action: ScreenAction;
+      }[] = [
+        {
+          id: 'about-github',
+          label: `${github.label} ↗`,
+          sub: github.handle,
+          bg: 'rgba(43, 156, 149, 0.26)',
+          hovBg: 'rgba(43, 184, 174, 0.42)',
+          stroke: '#5FE0D3',
+          fg: '#EFFFFD',
+          action: { type: 'url', url: github.url, label: github.label },
+        },
+        {
+          id: 'about-linkedin',
+          label: `${linkedin.label} ↗`,
+          sub: linkedin.handle,
+          bg: 'rgba(62, 138, 214, 0.26)',
+          hovBg: 'rgba(62, 162, 238, 0.42)',
+          stroke: '#7CC4FF',
+          fg: '#EDF7FF',
+          action: { type: 'url', url: linkedin.url, label: linkedin.label },
+        },
+        {
+          id: 'about-projects',
+          label: 'Projects →',
+          sub: `${PROFILE.projects.length} open-source builds`,
+          bg: 'rgba(246, 192, 84, 0.24)',
+          hovBg: 'rgba(246, 192, 84, 0.40)',
+          stroke: '#F6C054',
+          fg: '#FFF6DB',
+          action: { type: 'tab', tab: 'projects' },
+        },
+      ];
+
+      actionBtns.forEach((btn, idx) => {
+        const bx = 22 + idx * (btnW + gap);
+        const hov = isHovered(btn.id);
+        ctx.fillStyle = hov ? btn.hovBg : btn.bg;
+        drawRoundRect(ctx, bx, btnY, btnW, btnH, 16);
+        ctx.fill();
+        ctx.strokeStyle = btn.stroke;
+        ctx.lineWidth = hov ? 3.2 : 2.2;
+        ctx.stroke();
+
+        ctx.fillStyle = btn.fg;
+        ctx.font = '800 23px "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(btn.label, bx + 18, btnY + 34);
+        ctx.fillStyle = 'rgba(235, 246, 245, 0.78)';
+        ctx.font = '600 16.5px "JetBrains Mono", monospace';
+        ctx.fillText(btn.sub, bx + 18, btnY + 59);
+        registerRegion(btn.id, bx, btnY, btnW, btnH, btn.action);
+      });
+      return;
+    }
+
     // Hero identity card
     ctx.fillStyle = '#17292D';
     drawRoundRect(ctx, 48, 130, 595, 222, 16);
@@ -1285,6 +1573,92 @@ export function createLaptop(): LaptopHandle {
   };
 
   const drawProjectsTab = (_elapsed: number): void => {
+    if (mobileLayout) {
+      const startX = 22;
+      const startY = 86;
+      const cardW = 482;
+      const cardH = 240;
+      const gapX = 16;
+      const gapY = 16;
+      const accents = ['#2B9C95', '#C67B42', '#4C79B8', '#52A366'];
+
+      PROFILE.projects.slice(0, 4).forEach((proj, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const cx = startX + col * (cardW + gapX);
+        const cy = startY + row * (cardH + gapY);
+        const cardId = `proj-${proj.id}`;
+        const hov = isHovered(cardId);
+
+        ctx.fillStyle = hov ? '#1E383E' : '#17292D';
+        drawRoundRect(ctx, cx, cy, cardW, cardH, 16);
+        ctx.fill();
+        ctx.strokeStyle = hov ? '#5FE0D3' : 'rgba(130, 230, 220, 0.25)';
+        ctx.lineWidth = hov ? 3 : 2.2;
+        ctx.stroke();
+
+        ctx.fillStyle = accents[idx % accents.length];
+        drawRoundRect(ctx, cx + 18, cy + 16, 52, 34, 9);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 19px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`0${idx + 1}`, cx + 44, cy + 40);
+        ctx.textAlign = 'left';
+
+        ctx.fillStyle = hov ? '#5FE0D3' : 'rgba(95, 224, 211, 0.20)';
+        drawRoundRect(ctx, cx + cardW - 122, cy + 16, 104, 34, 17);
+        ctx.fill();
+        ctx.fillStyle = hov ? '#0F1B1E' : '#BDF9F2';
+        ctx.font = '800 18px "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Visit ↗', cx + cardW - 70, cy + 40);
+        ctx.textAlign = 'left';
+
+        ctx.fillStyle = '#FCF6E8';
+        ctx.font = '800 29px "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(proj.name, cx + 18, cy + 84);
+
+        ctx.fillStyle = '#F6C054';
+        ctx.font = '700 17px "JetBrains Mono", monospace';
+        ctx.fillText(`${proj.year} · ${proj.highlight}`, cx + 18, cy + 111);
+
+        ctx.fillStyle = '#D2E6E4';
+        ctx.font = '500 19.5px "Inter", "Segoe UI", system-ui, sans-serif';
+        const sumLines = wrapTextLines(ctx, proj.summary, cardW - 36, 2);
+        sumLines.forEach((ln, li) => {
+          ctx.fillText(ln, cx + 18, cy + 142 + li * 25);
+        });
+
+        let px = cx + 18;
+        const py = cy + cardH - 50;
+        for (const tech of proj.stack.slice(0, 4)) {
+          ctx.font = '700 17px "Inter", "Segoe UI", system-ui, sans-serif';
+          const pw = ctx.measureText(tech).width + 22;
+          if (px + pw > cx + cardW - 14) break;
+          ctx.fillStyle = 'rgba(43, 156, 149, 0.28)';
+          drawRoundRect(ctx, px, py, pw, 34, 17);
+          ctx.fill();
+          ctx.fillStyle = '#BDF9F2';
+          ctx.fillText(tech, px + 11, py + 23);
+          px += pw + 8;
+        }
+
+        registerRegion(cardId, cx, cy, cardW, cardH, {
+          type: 'url',
+          url: proj.link,
+          label: proj.name,
+        });
+      });
+
+      ctx.fillStyle = 'rgba(186, 228, 224, 0.72)';
+      ctx.font = '600 18px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Tap any project card to open it ↗', SCREEN_W * 0.5, 608);
+      ctx.textAlign = 'left';
+      return;
+    }
+
     const startX = 48;
     const startY = 132;
     const cardW = 454;
@@ -1376,6 +1750,63 @@ export function createLaptop(): LaptopHandle {
   };
 
   const drawStackTab = (elapsed: number): void => {
+    if (mobileLayout) {
+      const groups = PROFILE.stack.slice(0, 4);
+      const startX = 22;
+      const startY = 86;
+      const cardW = 482;
+      const cardH = 252;
+      const gapX = 16;
+      const gapY = 16;
+      const groupColors = ['#FF9E7D', '#5FE0D3', '#F6C054', '#8EEBA5'];
+
+      const truncateMono = (label: string, maxW: number): string => {
+        if (ctx.measureText(label).width <= maxW) return label;
+        let trimmed = label;
+        while (trimmed.length > 0 && ctx.measureText(`${trimmed}…`).width > maxW) {
+          trimmed = trimmed.slice(0, -1);
+        }
+        return `${trimmed}…`;
+      };
+
+      groups.forEach((grp, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const gx = startX + col * (cardW + gapX);
+        const gy = startY + row * (cardH + gapY);
+
+        ctx.fillStyle = '#17292D';
+        drawRoundRect(ctx, gx, gy, cardW, cardH, 16);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(71, 216, 202, 0.26)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        ctx.fillStyle = groupColors[idx % groupColors.length];
+        ctx.font = '800 25px "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(grp.group, gx + 18, gy + 38);
+
+        const pillW = 218;
+        const pillH = 40;
+        const pillGapX = 10;
+        const pillGapY = 9;
+        ctx.font = '700 18px "JetBrains Mono", monospace';
+        grp.items.slice(0, 8).forEach((item, j) => {
+          const pc = j % 2;
+          const pr = Math.floor(j / 2);
+          const px = gx + 18 + pc * (pillW + pillGapX);
+          const py = gy + 56 + pr * (pillH + pillGapY);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+          drawRoundRect(ctx, px, py, pillW, pillH, 10);
+          ctx.fill();
+          ctx.fillStyle = '#EDF7F5';
+          const text = truncateMono(item, pillW - 20);
+          ctx.fillText(text, px + 11, py + 26);
+        });
+      });
+      return;
+    }
+
     const groups = PROFILE.stack.slice(0, 4);
     const colCount = Math.max(1, groups.length);
     const gap = 16;
@@ -1461,6 +1892,215 @@ export function createLaptop(): LaptopHandle {
   };
 
   const drawTerminalTab = (elapsed: number): void => {
+    if (mobileLayout) {
+      // Mobile terminal fills the window tightly with larger readable monospace text
+      ctx.fillStyle = '#091214';
+      drawRoundRect(ctx, 20, 84, SCREEN_W - 40, 536, 14);
+      ctx.fill();
+      ctx.strokeStyle = terminalView.focused ? 'rgba(92, 240, 166, 0.65)' : 'rgba(71, 216, 202, 0.36)';
+      ctx.lineWidth = terminalView.focused ? 3 : 2.2;
+      ctx.stroke();
+
+      registerRegion('term-body', 20, 84, SCREEN_W - 40, 536, { type: 'terminal-focus' });
+
+      const cwdLabel = terminalView.cwd || '~';
+      ctx.fillStyle = '#5FE0D3';
+      ctx.font = '700 22px "JetBrains Mono", monospace';
+      ctx.fillText(`${PROFILE.shortName.toLowerCase()}@par3:${cwdLabel}`, 40, 118);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle =
+        windLabel === 'CALM'
+          ? 'rgba(200, 224, 222, 0.68)'
+          : windLabel.startsWith('STRONG')
+            ? '#FF9E7D'
+            : '#6FE8F5';
+      ctx.font = '700 20px "JetBrains Mono", monospace';
+      ctx.fillText(`WIND · ${windLabel}`, SCREEN_W - 40, 118);
+      ctx.textAlign = 'left';
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(40, 134);
+      ctx.lineTo(SCREEN_W - 40, 134);
+      ctx.stroke();
+
+      ctx.font = '600 26px "JetBrains Mono", monospace';
+      const maxLineW = 924;
+      const displayRows: TerminalLineItem[] = [];
+      for (let i = 0; i < terminalView.lines.length; i++) {
+        const entry = terminalView.lines[i];
+        const wrapped = wrapMonospaceLine(entry.text, maxLineW);
+        for (let j = 0; j < wrapped.length; j++) {
+          displayRows.push({ kind: entry.kind, text: wrapped[j] });
+        }
+      }
+
+      const maxVisibleRows = 9;
+      const maxScroll = Math.max(0, displayRows.length - maxVisibleRows);
+      const effectiveOffset = Math.min(Math.max(0, terminalView.scrollOffset || 0), maxScroll);
+      const endIdx = displayRows.length - effectiveOffset;
+      const startIdx = Math.max(0, endIdx - maxVisibleRows);
+      let ly = 168;
+      const lineHeight = 35;
+
+      for (let i = startIdx; i < endIdx; i++) {
+        const row = displayRows[i];
+        switch (row.kind) {
+          case 'cmd':
+          case 'accent':
+            ctx.fillStyle = '#F6C054';
+            break;
+          case 'ok':
+            ctx.fillStyle = '#5CF0A6';
+            break;
+          case 'dir':
+            ctx.fillStyle = '#67E8F9';
+            break;
+          case 'err':
+            ctx.fillStyle = '#FF8E7F';
+            break;
+          case 'muted':
+            ctx.fillStyle = 'rgba(216, 238, 236, 0.62)';
+            break;
+          default:
+            ctx.fillStyle = '#E4F4F4';
+            break;
+        }
+        ctx.fillText(row.text, 40, ly);
+        ly += lineHeight;
+      }
+
+      if (maxScroll > 0) {
+        const trackX = 986;
+        const trackY = 146;
+        const trackH = 320;
+        const trackW = 7;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+        drawRoundRect(ctx, trackX, trackY, trackW, trackH, 3.5);
+        ctx.fill();
+
+        const thumbRatio = maxVisibleRows / displayRows.length;
+        const thumbH = Math.max(30, trackH * thumbRatio);
+        const scrollRatio = 1 - effectiveOffset / maxScroll;
+        const thumbY = trackY + (trackH - thumbH) * scrollRatio;
+        ctx.fillStyle = effectiveOffset > 0 ? '#67E8F9' : 'rgba(92, 240, 166, 0.62)';
+        drawRoundRect(ctx, trackX, thumbY, trackW, thumbH, 3.5);
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = 'rgba(95, 224, 211, 0.32)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(40, 474);
+      ctx.lineTo(SCREEN_W - 40, 474);
+      ctx.stroke();
+      ctx.restore();
+
+      if (effectiveOffset > 0) {
+        ctx.fillStyle = '#0F252A';
+        drawRoundRect(ctx, SCREEN_W - 236, 460, 196, 28, 14);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#67E8F9';
+        ctx.font = '700 15.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('↑ scrolled (PgDn)', SCREEN_W - 138, 480);
+        ctx.textAlign = 'left';
+      }
+
+      const promptPrefix = `${cwdLabel}$ `;
+      ctx.font = '700 27px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#5CF0A6';
+      const promptX = 40;
+      const promptY = 518;
+      ctx.fillText(promptPrefix, promptX, promptY);
+
+      const prefixW = ctx.measureText(promptPrefix).width;
+      const cursorW = 15;
+      const cursorH = 29;
+      const availInputW = Math.max(80, SCREEN_W - 40 - (promptX + prefixW) - cursorW - 10);
+
+      let visibleInput = terminalView.input;
+      if (ctx.measureText(visibleInput).width > availInputW) {
+        let clipped = visibleInput;
+        while (clipped.length > 0 && ctx.measureText(`…${clipped}`).width > availInputW) {
+          clipped = clipped.slice(1);
+        }
+        visibleInput = `…${clipped}`;
+      }
+
+      const blinkOn = Math.floor(elapsed * 2.4) % 2 === 0;
+      if (visibleInput.length > 0) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(visibleInput, promptX + prefixW, promptY);
+        const inputW = ctx.measureText(visibleInput).width;
+        const cursorX = promptX + prefixW + inputW + 4;
+        if (terminalView.focused) {
+          if (blinkOn) {
+            ctx.fillStyle = '#5CF0A6';
+            ctx.fillRect(cursorX, promptY - 23, cursorW, cursorH);
+          } else {
+            ctx.strokeStyle = 'rgba(92, 240, 166, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cursorX, promptY - 23, cursorW, cursorH);
+          }
+        } else {
+          ctx.strokeStyle = blinkOn ? 'rgba(92, 240, 166, 0.78)' : 'rgba(92, 240, 166, 0.36)';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(cursorX, promptY - 23, cursorW, cursorH);
+        }
+      } else {
+        const cursorX = promptX + prefixW + 2;
+        if (terminalView.focused) {
+          if (blinkOn) {
+            ctx.fillStyle = '#5CF0A6';
+            ctx.fillRect(cursorX, promptY - 23, cursorW, cursorH);
+          } else {
+            ctx.strokeStyle = 'rgba(92, 240, 166, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cursorX, promptY - 23, cursorW, cursorH);
+          }
+        } else {
+          ctx.strokeStyle = blinkOn ? 'rgba(92, 240, 166, 0.78)' : 'rgba(92, 240, 166, 0.36)';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(cursorX, promptY - 23, cursorW, cursorH);
+        }
+        ctx.fillStyle = 'rgba(208, 232, 230, 0.48)';
+        ctx.font = '600 21px "JetBrains Mono", monospace';
+        ctx.fillText('tap below or here to type...', cursorX + cursorW + 14, promptY - 2);
+      }
+
+      const chips = ['help', 'ls', 'cd projects', 'neofetch', '/golf', 'clear'];
+      let chipX = 40;
+      const chipY = 550;
+      const chipH = 48;
+      ctx.font = '700 21px "JetBrains Mono", monospace';
+      for (let i = 0; i < chips.length; i++) {
+        const chip = chips[i];
+        const chipId = `term-chip-${chip}`;
+        const hov = isHovered(chipId);
+        const cw = ctx.measureText(chip).width + 32;
+        if (chipX + cw > 988) break;
+        ctx.fillStyle = hov ? 'rgba(92, 240, 166, 0.30)' : 'rgba(92, 240, 166, 0.14)';
+        drawRoundRect(ctx, chipX, chipY, cw, chipH, 24);
+        ctx.fill();
+        ctx.strokeStyle = hov ? '#7CFFC0' : 'rgba(92, 240, 166, 0.44)';
+        ctx.lineWidth = hov ? 2.4 : 1.8;
+        ctx.stroke();
+        ctx.fillStyle = hov ? '#EFFFF6' : '#85EB98';
+        ctx.fillText(chip, chipX + 16, chipY + 31);
+        registerRegion(chipId, chipX, chipY, cw, chipH, { type: 'terminal-cmd', command: chip });
+        chipX += cw + 10;
+      }
+      return;
+    }
+
     // Dark crisp terminal surface filling the inner window (click anywhere to focus & type!)
     ctx.fillStyle = '#091214';
     drawRoundRect(ctx, 48, 96, SCREEN_W - 96, 496, 16);
@@ -1919,6 +2559,12 @@ export function createLaptop(): LaptopHandle {
     }
   };
 
+  const setMobileLayout = (mobile: boolean): void => {
+    if (mobileLayout === mobile) return;
+    mobileLayout = mobile;
+    dirty = true;
+  };
+
   const setScreenHoverUV = (u: number, v: number): ScreenAction | null => {
     const region = findRegionAtUV(u, v);
     const nextId = region?.id ?? null;
@@ -1970,22 +2616,51 @@ export function createLaptop(): LaptopHandle {
     const ny = localNy;
     const nz = localNz * rotCos;
 
+    const localUy = tiltCos;
+    const localUz = tiltSin;
+    const ux = localUz * rotSin;
+    const uy = localUy;
+    const uz = localUz * rotCos;
+
     const screenW = laptopW - 0.34;
     const screenH = lidHeight - 0.38;
     const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     const tanH = tanV * Math.max(0.4, camera.aspect);
 
-    const fillV = 0.74;
-    const fillH = 0.92;
+    const isMobileView = mobileLayout || camera.aspect < 0.85;
+    if (!isMobileView) {
+      const fillV = 0.74;
+      const fillH = 0.92;
+      const distH = (screenH * 0.5) / (tanV * fillV);
+      const distW = (screenW * 0.5) / (tanH * fillH);
+      const dist = Math.max(distH, distW);
+
+      outTarget.set(cx, cy - 0.08, cz);
+      outPos.set(cx + nx * dist, cy + ny * dist, cz + nz * dist);
+      return;
+    }
+
+    const fillV = 0.72;
+    const fillH = 0.99;
     const distH = (screenH * 0.5) / (tanV * fillV);
     const distW = (screenW * 0.5) / (tanH * fillH);
     const dist = Math.max(distH, distW);
 
-    const isPortrait = camera.aspect < 0.85;
-    const targetDrop = isPortrait ? 0.15 : 0.08;
+    const halfFrustumH = dist * tanV;
+    const screenVpH = screenH / (2 * halfFrustumH);
+    const desiredTop = 0.115;
+    const maxTop = Math.max(0.05, 0.46 - screenVpH * 0.5);
+    const topFrac = Math.min(desiredTop, maxTop);
+    const targetCenterVpY = topFrac + screenVpH * 0.5;
+    const ndcY = 1 - 2 * targetCenterVpY;
+    const shiftDown = ndcY * halfFrustumH;
 
-    outTarget.set(cx, cy - targetDrop, cz);
-    outPos.set(cx + nx * dist, cy + ny * dist, cz + nz * dist);
+    outTarget.set(cx - ux * shiftDown, cy - uy * shiftDown, cz - uz * shiftDown);
+    outPos.set(
+      cx + nx * dist - ux * shiftDown,
+      cy + ny * dist - uy * shiftDown,
+      cz + nz * dist - uz * shiftDown
+    );
   };
 
   const setHighlight = (active: boolean): void => {
@@ -2058,6 +2733,7 @@ export function createLaptop(): LaptopHandle {
     setScreenTab,
     setTerminalView,
     setWindLabel,
+    setMobileLayout,
     setScreenHoverUV,
     clearScreenHover,
     hitTestScreenUV,

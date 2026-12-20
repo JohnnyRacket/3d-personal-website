@@ -297,10 +297,13 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
   const [focused, setFocused] = useState(false);
   const [cwd, setCwd] = useState(() => savedTerminalCwd);
   const [scrollOffset, setScrollOffset] = useState(0);
+  const [kbInset, setKbInset] = useState(0);
 
   const historyIndexRef = useRef(-1);
   const draftRef = useRef('');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const focusedRef = useRef(false);
+  focusedRef.current = focused;
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -333,15 +336,15 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
     setCwd(nextCwd);
   };
 
-  const executeCommandRef = useRef<(rawInput: string) => void>(() => {});
-  executeCommandRef.current = (rawInput: string) => {
+  const executeCommandRef = useRef<(rawInput: string) => boolean>(() => true);
+  executeCommandRef.current = (rawInput: string): boolean => {
     const trimmed = rawInput.trim();
     const activeCwd = cwdRef.current;
     const prompt = formatPrompt(activeCwd);
 
     if (!trimmed) {
       appendLines([{ kind: 'cmd', text: prompt }]);
-      return;
+      return true;
     }
 
     if (savedTerminalHistory[savedTerminalHistory.length - 1] !== trimmed) {
@@ -361,7 +364,7 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
       savedTerminalLines = [];
       setLines([]);
       setScrollOffset(0);
-      return;
+      return true;
     }
 
     const currentState = stateRef.current;
@@ -386,7 +389,7 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
       );
       appendLines(output);
       currentActions.enterGolfMode();
-      return;
+      return false;
     }
 
     switch (cmd) {
@@ -772,7 +775,7 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
         output.push({ kind: 'muted', text: 'bye!' });
         appendLines(output);
         currentActions.closeLandmark();
-        return;
+        return false;
 
       case 'bag':
       case 'witb':
@@ -859,32 +862,32 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
         output.push({ kind: 'ok', text: '✓ Teeing up on Hole 1...' });
         appendLines(output);
         currentActions.enterGolfMode();
-        return;
+        return false;
 
       case 'coffee':
         output.push({ kind: 'ok', text: '✓ Brewing single-origin espresso latte...' });
         appendLines(output);
         currentActions.openLandmark('coffee');
-        return;
+        return false;
 
       case 'beach':
       case 'surf':
         output.push({ kind: 'ok', text: '✓ Heading to the beach...' });
         appendLines(output);
         currentActions.openLandmark('surfboard');
-        return;
+        return false;
 
       case 'zuko':
         output.push({ kind: 'ok', text: '✓ Calling Zuko out of the cave...' });
         appendLines(output);
         currentActions.openLandmark('zuko');
-        return;
+        return false;
 
       case 'totoro':
         output.push({ kind: 'ok', text: '✓ Looking behind the tee box...' });
         appendLines(output);
         currentActions.openLandmark('totoro');
-        return;
+        return false;
 
       case 'sunset':
       case 'golden':
@@ -953,14 +956,23 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
     }
 
     appendLines(output);
+    return true;
+  };
+
+  const focusInput = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const end = el.value.length;
+    try {
+      el.setSelectionRange(end, end);
+    } catch {
+      // Ignore selection errors on unsupported input types
+    }
   };
 
   // Auto-focus on desktop & wire 3D-screen focus/chip events + typing safety net
   useEffect(() => {
-    const focusInput = () => {
-      inputRef.current?.focus({ preventScroll: true });
-    };
-
     if (!isCoarsePointer()) {
       focusInput();
     }
@@ -973,8 +985,9 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
       const cmd = (e as CustomEvent<string>).detail;
       if (typeof cmd === 'string') {
         setInput('');
-        executeCommandRef.current(cmd);
-        if (!isCoarsePointer()) {
+        if (inputRef.current) inputRef.current.value = '';
+        const stayOpen = executeCommandRef.current(cmd);
+        if (stayOpen && !isCoarsePointer()) {
           focusInput();
         }
       }
@@ -1005,6 +1018,123 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
       window.removeEventListener('keydown', onWindowKeyDown);
     };
   }, []);
+
+  // Track mobile software keyboard height via VisualViewport so the input bar hugs above it
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const vv = window.visualViewport;
+    let rafScrollId: number | null = null;
+
+    const updateViewport = () => {
+      if (!vv) {
+        setKbInset(0);
+        return;
+      }
+      const nextInset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      setKbInset((prev) => (prev === nextInset ? prev : nextInset));
+      if (focusedRef.current && (vv.offsetTop > 1 || window.scrollY > 0)) {
+        if (rafScrollId !== null) cancelAnimationFrame(rafScrollId);
+        rafScrollId = requestAnimationFrame(() => {
+          rafScrollId = null;
+          window.scrollTo(0, 0);
+        });
+      }
+    };
+
+    updateViewport();
+    vv?.addEventListener('resize', updateViewport);
+    vv?.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+
+    return () => {
+      if (rafScrollId !== null) cancelAnimationFrame(rafScrollId);
+      vv?.removeEventListener('resize', updateViewport);
+      vv?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, []);
+
+  const stepHistory = (direction: -1 | 1) => {
+    if (direction === -1) {
+      if (savedTerminalHistory.length === 0) return;
+      if (historyIndexRef.current === -1) {
+        draftRef.current = inputRef.current?.value ?? input;
+        historyIndexRef.current = savedTerminalHistory.length - 1;
+      } else if (historyIndexRef.current > 0) {
+        historyIndexRef.current -= 1;
+      }
+      setInput(savedTerminalHistory[historyIndexRef.current]);
+      return;
+    }
+
+    if (historyIndexRef.current === -1) return;
+    if (historyIndexRef.current < savedTerminalHistory.length - 1) {
+      historyIndexRef.current += 1;
+      setInput(savedTerminalHistory[historyIndexRef.current]);
+    } else {
+      historyIndexRef.current = -1;
+      setInput(draftRef.current);
+    }
+  };
+
+  const runTabComplete = () => {
+    const currentInput = inputRef.current?.value ?? input;
+    const leading = currentInput.trimStart();
+    if (!leading) return;
+
+    const spaceIdx = leading.search(/\s/);
+    if (spaceIdx >= 0) {
+      // Complete path argument!
+      const firstToken = leading.slice(0, spaceIdx).toLowerCase().replace(/^\//, '');
+      const lastSpace = currentInput.lastIndexOf(' ');
+      const before = currentInput.slice(0, lastSpace + 1);
+      const partial = currentInput.slice(lastSpace + 1);
+      const dirsOnly = firstToken === 'cd' || firstToken === 'tree';
+      const matches = completePath(cwdRef.current, partial, dirsOnly);
+      if (matches.length === 1) {
+        setInput(before + matches[0]);
+      } else if (matches.length > 1) {
+        const shared = longestCommonPrefix(matches);
+        if (shared.length > partial.length) {
+          setInput(before + shared);
+        } else {
+          appendLines([{ kind: 'muted', text: matches.join('  ') }]);
+        }
+      }
+      return;
+    }
+
+    const query = leading.toLowerCase();
+    const matches = KNOWN_COMMANDS.filter((cmd) => cmd.startsWith(query));
+    if (matches.length === 1) {
+      setInput(matches[0]);
+    } else if (matches.length > 1) {
+      const shared = longestCommonPrefix(matches);
+      if (shared.length > query.length) {
+        setInput(shared);
+      } else {
+        appendLines([{ kind: 'muted', text: matches.slice(0, 14).join('  ') }]);
+      }
+    }
+  };
+
+  const submitCurrentInput = () => {
+    const el = inputRef.current;
+    const command = el?.value ?? input;
+    if (el) el.value = '';
+    setInput('');
+    const stayOpen = executeCommandRef.current(command);
+    if (stayOpen) {
+      focusInput();
+    } else {
+      el?.blur();
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    submitCurrentInput();
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
@@ -1051,100 +1181,91 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
     }
 
     if (e.key === 'Enter') {
-      e.preventDefault();
-      const command = input;
-      setInput('');
-      executeCommandRef.current(command);
+      if (!e.nativeEvent.isComposing) {
+        e.preventDefault();
+        submitCurrentInput();
+      }
       return;
     }
 
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (savedTerminalHistory.length === 0) return;
-      if (historyIndexRef.current === -1) {
-        draftRef.current = input;
-        historyIndexRef.current = savedTerminalHistory.length - 1;
-      } else if (historyIndexRef.current > 0) {
-        historyIndexRef.current -= 1;
-      }
-      setInput(savedTerminalHistory[historyIndexRef.current]);
+      stepHistory(-1);
       return;
     }
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (historyIndexRef.current === -1) return;
-      if (historyIndexRef.current < savedTerminalHistory.length - 1) {
-        historyIndexRef.current += 1;
-        setInput(savedTerminalHistory[historyIndexRef.current]);
-      } else {
-        historyIndexRef.current = -1;
-        setInput(draftRef.current);
-      }
+      stepHistory(1);
       return;
     }
 
     if (e.key === 'Tab') {
       e.preventDefault();
-      const leading = input.trimStart();
-      if (!leading) return;
-
-      const spaceIdx = leading.search(/\s/);
-      if (spaceIdx >= 0) {
-        // Complete path argument!
-        const firstToken = leading.slice(0, spaceIdx).toLowerCase().replace(/^\//, '');
-        const lastSpace = input.lastIndexOf(' ');
-        const before = input.slice(0, lastSpace + 1);
-        const partial = input.slice(lastSpace + 1);
-        const dirsOnly = firstToken === 'cd' || firstToken === 'tree';
-        const matches = completePath(cwdRef.current, partial, dirsOnly);
-        if (matches.length === 1) {
-          setInput(before + matches[0]);
-        } else if (matches.length > 1) {
-          const shared = longestCommonPrefix(matches);
-          if (shared.length > partial.length) {
-            setInput(before + shared);
-          } else {
-            appendLines([{ kind: 'muted', text: matches.join('  ') }]);
-          }
-        }
-        return;
-      }
-
-      const query = leading.toLowerCase();
-      const matches = KNOWN_COMMANDS.filter((cmd) => cmd.startsWith(query));
-      if (matches.length === 1) {
-        setInput(matches[0]);
-      } else if (matches.length > 1) {
-        const shared = longestCommonPrefix(matches);
-        if (shared.length > query.length) {
-          setInput(shared);
-        } else {
-          appendLines([{ kind: 'muted', text: matches.slice(0, 14).join('  ') }]);
-        }
-      }
+      runTabComplete();
     }
   };
 
   return (
-    <input
-      ref={inputRef}
-      type="text"
-      className="sr-terminal-input"
-      value={input}
-      onChange={(e) => {
-        setInput(e.target.value);
-        if (scrollOffset !== 0) setScrollOffset(0);
-      }}
-      onKeyDown={handleKeyDown}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      autoComplete="off"
-      autoCapitalize="none"
-      autoCorrect="off"
-      spellCheck={false}
-      enterKeyHint="send"
-      aria-label="MacBook terminal input — type a command and press Enter"
-    />
+    <form
+      className="terminal-input-bridge"
+      onSubmit={handleSubmit}
+      style={kbInset > 0 ? { bottom: `${kbInset + 8}px` } : undefined}
+    >
+      <span className="terminal-bridge-prompt" aria-hidden="true">$</span>
+      <input
+        ref={inputRef}
+        type="text"
+        className="terminal-bridge-input"
+        value={input}
+        onChange={(e) => {
+          setInput(e.target.value);
+          if (scrollOffset !== 0) setScrollOffset(0);
+        }}
+        onKeyDown={handleKeyDown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="send"
+        placeholder="Type command (help, ls)..."
+        aria-label="MacBook terminal input — type a command and press Enter"
+      />
+      <button
+        type="button"
+        className="terminal-bridge-key"
+        tabIndex={-1}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          runTabComplete();
+          focusInput();
+        }}
+        aria-label="Autocomplete command"
+      >
+        Tab
+      </button>
+      <button
+        type="button"
+        className="terminal-bridge-key"
+        tabIndex={-1}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          stepHistory(-1);
+          focusInput();
+        }}
+        aria-label="Previous command"
+      >
+        ↑
+      </button>
+      <button
+        type="submit"
+        className="terminal-bridge-send"
+        aria-label="Run command"
+      >
+        ↵
+      </button>
+    </form>
   );
 }

@@ -298,6 +298,10 @@ export class GolfWorldEngine {
   private pointerTravelPx = 0;
   private pointerIsMouse = false;
   private isDraggingControls = false;
+  private touchStartX = 0;
+  private touchStartY = 0;
+  private touchMoved = false;
+  private lastTapTravelPx = Infinity;
 
   // Timing & lifecycle
   private rafId = 0;
@@ -330,7 +334,7 @@ export class GolfWorldEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(this.getTargetPixelRatio(width));
     this.renderer.setSize(width, height, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -420,6 +424,7 @@ export class GolfWorldEngine {
     this.scene.add(this.coffeeCup.group);
 
     this.laptop = createLaptop();
+    this.laptop.setMobileLayout(this.isMobileLaptopLayout(width, height));
     this.scene.add(this.laptop.group);
 
     this.totoro = createTotoroStatue();
@@ -652,6 +657,10 @@ export class GolfWorldEngine {
 
     // 10. Event listeners & resize handling
     canvas.addEventListener('pointerdown', this.handlePointerDown);
+    canvas.addEventListener('touchstart', this.handleCanvasTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', this.handleCanvasTouchMove, { passive: true });
+    canvas.addEventListener('touchend', this.handleCanvasTouchEnd, { passive: true });
+    canvas.addEventListener('click', this.handleCanvasClick);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerCancel);
@@ -1664,12 +1673,77 @@ export class GolfWorldEngine {
     }
   };
 
+  private getTargetPixelRatio(width: number): number {
+    return Math.min(window.devicePixelRatio || 1, width <= 768 ? 2 : 1.5);
+  }
+
+  private isMobileLaptopLayout(width: number, height: number): boolean {
+    return width <= 640 || width / height < 0.85;
+  }
+
+  private handleCanvasTouchStart = (e: TouchEvent): void => {
+    if (e.touches.length === 1) {
+      this.touchStartX = e.touches[0].clientX;
+      this.touchStartY = e.touches[0].clientY;
+      this.touchMoved = false;
+    } else {
+      this.touchMoved = true;
+    }
+  };
+
+  private handleCanvasTouchMove = (e: TouchEvent): void => {
+    if (e.touches.length === 1) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - this.touchStartX,
+        e.touches[0].clientY - this.touchStartY
+      );
+      if (dist >= TOUCH_CLICK_DRAG_THRESHOLD_PX) {
+        this.touchMoved = true;
+      }
+    } else {
+      this.touchMoved = true;
+    }
+  };
+
+  private handleCanvasTouchEnd = (e: TouchEvent): void => {
+    if (
+      this.touchMoved ||
+      e.changedTouches.length !== 1 ||
+      this.mode !== 'focus-landmark' ||
+      this.activeLandmark !== 'laptop' ||
+      this.laptopTab !== 'terminal'
+    ) {
+      return;
+    }
+    const t = e.changedTouches[0];
+    const uv = this.raycastLaptopScreen(t.clientX, t.clientY);
+    if (uv && this.laptop.hitTestScreenUV(uv.x, uv.y)?.type === 'terminal-focus') {
+      window.dispatchEvent(new CustomEvent('par3:terminal-focus'));
+    }
+  };
+
+  private handleCanvasClick = (e: MouseEvent): void => {
+    if (
+      this.lastTapTravelPx >= TOUCH_CLICK_DRAG_THRESHOLD_PX ||
+      this.mode !== 'focus-landmark' ||
+      this.activeLandmark !== 'laptop' ||
+      this.laptopTab !== 'terminal'
+    ) {
+      return;
+    }
+    const uv = this.raycastLaptopScreen(e.clientX, e.clientY);
+    if (uv && this.laptop.hitTestScreenUV(uv.x, uv.y)?.type === 'terminal-focus') {
+      window.dispatchEvent(new CustomEvent('par3:terminal-focus'));
+    }
+  };
+
   private handlePointerUp = (e: PointerEvent): void => {
     if (this.activePointerId !== e.pointerId) return;
     const travel = Math.max(
       this.pointerTravelPx,
       Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY)
     );
+    this.lastTapTravelPx = travel;
     const wasMouse = this.pointerIsMouse;
     this.activePointerId = null;
 
@@ -1764,7 +1838,9 @@ export class GolfWorldEngine {
     this.camera.aspect = nextAspect;
     this.camera.fov = computeAdaptiveFov(nextAspect);
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.getTargetPixelRatio(width));
     this.renderer.setSize(width, height, false);
+    this.laptop.setMobileLayout(this.isMobileLaptopLayout(width, height));
     if (this.mode === 'focus-landmark' && this.activeLandmark === 'laptop') {
       this.glideCameraToLaptopScreen();
     }
@@ -2063,6 +2139,10 @@ export class GolfWorldEngine {
 
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    canvas.removeEventListener('touchstart', this.handleCanvasTouchStart);
+    canvas.removeEventListener('touchmove', this.handleCanvasTouchMove);
+    canvas.removeEventListener('touchend', this.handleCanvasTouchEnd);
+    canvas.removeEventListener('click', this.handleCanvasClick);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerCancel);

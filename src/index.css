@@ -64,6 +64,12 @@ body,
   background: linear-gradient(180deg, #87d6ec 0%, #c8eff7 58%, #f8e8c1 100%);
 }
 
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 button,
 a {
   font-family: inherit;
@@ -2242,19 +2248,130 @@ a:focus-visible {
   }
 }
 
-/* Visually hidden headless input driving the 3D MacBook screen terminal (16px prevents iOS zoom) */
-.sr-terminal-input {
+/* Headless terminal input bridge (visually hidden on desktop; compact mobile bar on touch/small screens) */
+.terminal-input-bridge {
   position: fixed;
   top: 0;
   left: 0;
   width: 1px;
   height: 1px;
   opacity: 0;
+  overflow: hidden;
   border: 0;
   padding: 0;
   margin: 0;
   pointer-events: none;
+}
+
+.terminal-bridge-input {
   font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.terminal-bridge-prompt,
+.terminal-bridge-key,
+.terminal-bridge-send {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .terminal-input-bridge {
+    top: auto;
+    bottom: calc(10px + var(--safe-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(540px, calc(100vw - 16px - var(--safe-left) - var(--safe-right)));
+    height: auto;
+    opacity: 1;
+    overflow: visible;
+    pointer-events: auto;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 7px 6px 12px;
+    border-radius: 16px;
+    background: rgba(9, 18, 20, 0.94);
+    border: 2px solid rgba(95, 224, 211, 0.42);
+    box-shadow: 0 6px 20px rgba(8, 20, 22, 0.42);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .terminal-input-bridge:focus-within {
+    border-color: #5cf0a6;
+    box-shadow: 0 0 0 3px rgba(92, 240, 166, 0.24), 0 8px 24px rgba(8, 20, 22, 0.5);
+  }
+
+  .terminal-bridge-prompt {
+    display: inline-block;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 16px;
+    font-weight: 700;
+    color: #5cf0a6;
+  }
+
+  .terminal-bridge-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 34px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #eaf6ee;
+    font-family: var(--font-mono);
+    font-size: 16px;
+    font-weight: 600;
+    caret-color: #5cf0a6;
+    padding: 0 2px;
+  }
+
+  .terminal-bridge-input::placeholder {
+    color: rgba(208, 232, 230, 0.48);
+    font-weight: 500;
+  }
+
+  .terminal-bridge-key,
+  .terminal-bridge-send {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    border-radius: 10px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    flex-shrink: 0;
+    touch-action: manipulation;
+  }
+
+  .terminal-bridge-key {
+    min-width: 38px;
+    padding: 0 9px;
+    font-size: 13px;
+    color: #a9f5ed;
+    background: rgba(95, 224, 211, 0.14);
+    border: 1.5px solid rgba(95, 224, 211, 0.34);
+  }
+
+  .terminal-bridge-key:active {
+    background: rgba(95, 224, 211, 0.28);
+  }
+
+  .terminal-bridge-send {
+    min-width: 40px;
+    padding: 0 11px;
+    font-size: 16px;
+    color: #091214;
+    background: #5cf0a6;
+    border: 1.5px solid #3cd488;
+  }
+
+  .terminal-bridge-send:active {
+    filter: brightness(0.92);
+  }
 }
 
 /* =========================================================================
