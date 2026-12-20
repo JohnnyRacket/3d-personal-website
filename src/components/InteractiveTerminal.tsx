@@ -297,13 +297,18 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
   const [focused, setFocused] = useState(false);
   const [cwd, setCwd] = useState(() => savedTerminalCwd);
   const [scrollOffset, setScrollOffset] = useState(0);
-  const [kbInset, setKbInset] = useState(0);
+  const [viewportStyle, setViewportStyle] = useState<{ vvBottom: number | null; kbOpen: boolean }>({
+    vvBottom: null,
+    kbOpen: false,
+  });
 
   const historyIndexRef = useRef(-1);
   const draftRef = useRef('');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const focusedRef = useRef(false);
   focusedRef.current = focused;
+  const updateViewportRef = useRef<() => void>(() => {});
+  const settleTimersRef = useRef<number[]>([]);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -1019,7 +1024,7 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
     };
   }, []);
 
-  // Track mobile software keyboard height via VisualViewport so the input bar hugs above it
+  // Track mobile software keyboard top edge via VisualViewport so the input bar sits cleanly above it
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const vv = window.visualViewport;
@@ -1027,11 +1032,17 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
 
     const updateViewport = () => {
       if (!vv) {
-        setKbInset(0);
+        setViewportStyle((prev) =>
+          prev.vvBottom === null && !prev.kbOpen ? prev : { vvBottom: null, kbOpen: false }
+        );
         return;
       }
-      const nextInset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      setKbInset((prev) => (prev === nextInset ? prev : nextInset));
+      const vvBottom = Math.round(vv.offsetTop + vv.height);
+      const layoutH = document.documentElement.clientHeight || window.innerHeight;
+      const kbOpen = layoutH - vv.height > 80 || (focusedRef.current && isCoarsePointer());
+      setViewportStyle((prev) =>
+        prev.vvBottom === vvBottom && prev.kbOpen === kbOpen ? prev : { vvBottom, kbOpen }
+      );
       if (focusedRef.current && (vv.offsetTop > 1 || window.scrollY > 0)) {
         if (rafScrollId !== null) cancelAnimationFrame(rafScrollId);
         rafScrollId = requestAnimationFrame(() => {
@@ -1041,6 +1052,7 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
       }
     };
 
+    updateViewportRef.current = updateViewport;
     updateViewport();
     vv?.addEventListener('resize', updateViewport);
     vv?.addEventListener('scroll', updateViewport);
@@ -1048,11 +1060,25 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
 
     return () => {
       if (rafScrollId !== null) cancelAnimationFrame(rafScrollId);
+      settleTimersRef.current.forEach((id) => window.clearTimeout(id));
+      settleTimersRef.current = [];
+      updateViewportRef.current = () => {};
       vv?.removeEventListener('resize', updateViewport);
       vv?.removeEventListener('scroll', updateViewport);
       window.removeEventListener('resize', updateViewport);
     };
   }, []);
+
+  const scheduleViewportSync = () => {
+    settleTimersRef.current.forEach((id) => window.clearTimeout(id));
+    settleTimersRef.current = [];
+    updateViewportRef.current();
+    settleTimersRef.current = [120, 320].map((delay) =>
+      window.setTimeout(() => {
+        updateViewportRef.current();
+      }, delay)
+    );
+  };
 
   const stepHistory = (direction: -1 | 1) => {
     if (direction === -1) {
@@ -1206,11 +1232,21 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
     }
   };
 
+  const bridgeStyle =
+    viewportStyle.vvBottom !== null
+      ? ({
+          '--vv-bottom': `${viewportStyle.vvBottom}px`,
+          '--vv-kb-gap': viewportStyle.kbOpen
+            ? '28px'
+            : 'calc(20px + var(--safe-bottom))',
+        } as React.CSSProperties)
+      : undefined;
+
   return (
     <form
       className="terminal-input-bridge"
       onSubmit={handleSubmit}
-      style={kbInset > 0 ? { bottom: `${kbInset + 8}px` } : undefined}
+      style={bridgeStyle}
     >
       <span className="terminal-bridge-prompt" aria-hidden="true">$</span>
       <input
@@ -1223,8 +1259,16 @@ export function InteractiveTerminal({ state, actions }: InteractiveTerminalProps
           if (scrollOffset !== 0) setScrollOffset(0);
         }}
         onKeyDown={handleKeyDown}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => {
+          focusedRef.current = true;
+          setFocused(true);
+          scheduleViewportSync();
+        }}
+        onBlur={() => {
+          focusedRef.current = false;
+          setFocused(false);
+          scheduleViewportSync();
+        }}
         autoComplete="off"
         autoCapitalize="none"
         autoCorrect="off"

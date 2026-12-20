@@ -1213,7 +1213,105 @@ export function createLaptop(): LaptopHandle {
     }
   };
 
-  const drawAboutTab = (_elapsed: number): void => {
+  const drawTerminalPromoCard = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    isMobile: boolean,
+    elapsed: number
+  ): void => {
+    const cardId = 'about-terminal-cta';
+    const hov = isHovered(cardId);
+    const padX = isMobile ? 18 : 16;
+    const innerX = x + padX;
+    const innerW = w - padX * 2;
+    const blinkOn = Math.floor(elapsed * 2.4) % 2 === 0;
+
+    // Deep terminal card surface with emerald-mint border
+    ctx.fillStyle = hov ? '#10272B' : '#0D1C1F';
+    drawRoundRect(ctx, x, y, w, h, 16);
+    ctx.fill();
+    ctx.strokeStyle = hov
+      ? '#5CF0A6'
+      : isMobile
+        ? 'rgba(92, 240, 166, 0.48)'
+        : 'rgba(92, 240, 166, 0.42)';
+    ctx.lineWidth = hov ? 3 : 2.2;
+    ctx.stroke();
+
+    // Top eyebrow badge
+    ctx.fillStyle = '#5CF0A6';
+    ctx.font = isMobile
+      ? '700 13px "JetBrains Mono", monospace'
+      : '700 11.5px "JetBrains Mono", monospace';
+    ctx.fillText(`${blinkOn ? '●' : '○'} LIVE SHELL`, innerX, y + (isMobile ? 27 : 25));
+
+    // Title & subtitle
+    ctx.fillStyle = '#FCF6E8';
+    ctx.font = isMobile
+      ? '800 28px "Inter", "Segoe UI", system-ui, sans-serif'
+      : '800 22px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('Try the Terminal', innerX, y + (isMobile ? 60 : 54));
+
+    ctx.fillStyle = '#9FD5CE';
+    ctx.font = isMobile
+      ? '600 17.5px "Inter", "Segoe UI", system-ui, sans-serif'
+      : '500 13.5px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      isMobile ? 'Real zsh commands & secrets' : 'Real zsh commands & island secrets',
+      innerX,
+      y + (isMobile ? 85 : 76)
+    );
+
+    // Inset mini-terminal preview box
+    const boxY = y + (isMobile ? 99 : 90);
+    const boxH = 62;
+    ctx.fillStyle = '#071012';
+    drawRoundRect(ctx, innerX, boxY, innerW, boxH, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(95, 224, 211, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const lineFont = isMobile
+      ? '600 15.5px "JetBrains Mono", monospace'
+      : '600 13.5px "JetBrains Mono", monospace';
+    ctx.font = lineFont;
+    ctx.fillStyle = '#7CE8D8';
+    ctx.fillText('$ ls · neofetch · /bag', innerX + 12, boxY + 24);
+
+    const line2 = '$ catsay · /wind · /golf';
+    ctx.fillStyle = '#E5F7F2';
+    ctx.fillText(line2, innerX + 12, boxY + 48);
+    if (blinkOn) {
+      const line2W = ctx.measureText(line2).width;
+      ctx.fillStyle = '#5CF0A6';
+      ctx.fillRect(innerX + 16 + line2W, boxY + 35, isMobile ? 9 : 8, isMobile ? 16 : 15);
+    }
+
+    // Full-width CTA button
+    const btnY = y + (isMobile ? 173 : 165);
+    const btnH = isMobile ? 39 : 40;
+    ctx.fillStyle = hov ? '#5CF0A6' : 'rgba(92, 240, 166, 0.16)';
+    drawRoundRect(ctx, innerX, btnY, innerW, btnH, 11);
+    ctx.fill();
+    ctx.strokeStyle = hov ? '#7CFFC0' : 'rgba(92, 240, 166, 0.62)';
+    ctx.lineWidth = hov ? 2.4 : 1.8;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = hov ? '#091614' : '#B8FFDA';
+    ctx.font = isMobile
+      ? '800 18px "Inter", "Segoe UI", system-ui, sans-serif'
+      : '800 15.5px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('Open zsh Terminal →', innerX + innerW * 0.5, btnY + (isMobile ? 25 : 26));
+    ctx.textAlign = 'left';
+
+    registerRegion(cardId, x, y, w, h, { type: 'tab', tab: 'terminal' });
+  };
+
+  const drawAboutTab = (elapsed: number): void => {
     if (mobileLayout) {
       // Hero identity card (x=22..610, y=86..312)
       ctx.fillStyle = '#17292D';
@@ -1242,59 +1340,8 @@ export function createLaptop(): LaptopHandle {
         ctx.fillText(ln, 44, 232 + idx * 29);
       });
 
-      // Quick-facts card (x=626..1002, y=86..312)
-      ctx.fillStyle = '#17292D';
-      drawRoundRect(ctx, 626, 86, 376, 226, 16);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(246, 192, 84, 0.34)';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      const stats: { id?: string; k: string; v: string; c: string; action?: ScreenAction }[] = [
-        {
-          id: 'about-bag',
-          k: 'BAG',
-          v: `${PROFILE.golfBag} →`,
-          c: '#5FE0D3',
-          action: { type: 'tab', tab: 'terminal' },
-        },
-        { k: 'FUEL', v: PROFILE.coffeeOrder, c: '#F8E3BE' },
-        { k: 'HANDICAP', v: PROFILE.handicap, c: '#8EEBA5' },
-        { k: 'CO-PILOT', v: 'Zuko (Brown Tabby)', c: '#F6C054' },
-      ];
-      let statY = 112;
-      stats.forEach((stat) => {
-        ctx.font = '700 18px "Inter", "Segoe UI", system-ui, sans-serif';
-        const valLines = wrapTextLines(ctx, stat.v, 336, 2);
-        const blockH = 19 + valLines.length * 20;
-
-        if (stat.id && stat.action) {
-          const hov = isHovered(stat.id);
-          if (hov) {
-            ctx.fillStyle = 'rgba(95, 224, 211, 0.14)';
-            drawRoundRect(ctx, 636, statY - 16, 356, blockH + 6, 10);
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(95, 224, 211, 0.55)';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-          }
-          registerRegion(stat.id, 636, statY - 16, 356, blockH + 6, stat.action);
-        }
-
-        ctx.fillStyle = 'rgba(200, 224, 222, 0.62)';
-        ctx.font = '700 14px "JetBrains Mono", monospace';
-        ctx.fillText(stat.k, 646, statY);
-
-        ctx.fillStyle = stat.c;
-        ctx.font = valLines.length > 1
-          ? '700 18px "Inter", "Segoe UI", system-ui, sans-serif'
-          : '700 19px "Inter", "Segoe UI", system-ui, sans-serif';
-        valLines.forEach((ln, li) => {
-          ctx.fillText(ln, 646, statY + 21 + li * 20);
-        });
-
-        statY += blockH + 10;
-      });
+      // Terminal promo card (x=626..1002, y=86..312)
+      drawTerminalPromoCard(626, 86, 376, 226, true, elapsed);
 
       // Bio panel (x=22..1002, y=326..522)
       ctx.fillStyle = '#17292D';
@@ -1421,59 +1468,8 @@ export function createLaptop(): LaptopHandle {
       ctx.fillText(ln, 72, 272 + idx * 26);
     });
 
-    // Right column quick-facts card
-    ctx.fillStyle = '#17292D';
-    drawRoundRect(ctx, 666, 130, 310, 222, 16);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(246, 192, 84, 0.30)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const stats: { id?: string; k: string; v: string; c: string; action?: ScreenAction }[] = [
-      {
-        id: 'about-bag',
-        k: 'BAG',
-        v: `${PROFILE.golfBag} →`,
-        c: '#5FE0D3',
-        action: { type: 'tab', tab: 'terminal' },
-      },
-      { k: 'FUEL', v: PROFILE.coffeeOrder, c: '#F8E3BE' },
-      { k: 'HANDICAP', v: PROFILE.handicap, c: '#8EEBA5' },
-      { k: 'CO-PILOT', v: 'Zuko (Brown Tabby)', c: '#F6C054' },
-    ];
-    let statY = 156;
-    stats.forEach((stat) => {
-      ctx.font = '700 15.5px "Inter", "Segoe UI", system-ui, sans-serif';
-      const valLines = wrapTextLines(ctx, stat.v, 268, 2);
-      const blockH = 21 + valLines.length * 19;
-
-      if (stat.id && stat.action) {
-        const hov = isHovered(stat.id);
-        if (hov) {
-          ctx.fillStyle = 'rgba(95, 224, 211, 0.14)';
-          drawRoundRect(ctx, 678, statY - 15, 286, blockH + 6, 10);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(95, 224, 211, 0.55)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-        registerRegion(stat.id, 678, statY - 15, 286, blockH + 6, stat.action);
-      }
-
-      ctx.fillStyle = 'rgba(200, 224, 222, 0.55)';
-      ctx.font = '700 12px "JetBrains Mono", monospace';
-      ctx.fillText(stat.k, 688, statY);
-
-      ctx.fillStyle = stat.c;
-      ctx.font = valLines.length > 1
-        ? '700 15.5px "Inter", "Segoe UI", system-ui, sans-serif'
-        : '700 16.5px "Inter", "Segoe UI", system-ui, sans-serif';
-      valLines.forEach((ln, li) => {
-        ctx.fillText(ln, 688, statY + 20 + li * 19);
-      });
-
-      statY += blockH + 7;
-    });
+    // Right column terminal promo card
+    drawTerminalPromoCard(666, 130, 310, 222, false, elapsed);
 
     // Bio panel
     ctx.fillStyle = '#17292D';

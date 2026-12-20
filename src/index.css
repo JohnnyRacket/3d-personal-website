@@ -2277,10 +2277,10 @@ a:focus-visible {
 
 @media (pointer: coarse), (max-width: 768px) {
   .terminal-input-bridge {
-    top: auto;
-    bottom: calc(10px + var(--safe-bottom));
+    top: calc(var(--vv-bottom, 100dvh) - var(--vv-kb-gap, calc(20px + var(--safe-bottom))));
+    bottom: auto;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate(-50%, -100%);
     width: min(540px, calc(100vw - 16px - var(--safe-left) - var(--safe-right)));
     height: auto;
     opacity: 1;
